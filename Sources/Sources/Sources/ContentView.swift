@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @AppStorage("selectedMode") private var selectedMode = "Zombie Escape"
@@ -13,6 +14,8 @@ struct ContentView: View {
     @State private var statusMessage = "Ready"
     @State private var consoleLogs: [String] = ["CS16Metax v2.0 initialized"]
     @State private var isDownloadingAddons = false
+    @State private var shareItems: [Any] = []
+    @State private var isShareSheetPresented = false
 
     private let modes = ["Classic", "Zombie Plague", "Zombie Escape", "Deathmatch"]
     private let quickMaps = ["de_dust2", "de_inferno", "de_nuke", "ze_predator"]
@@ -44,6 +47,9 @@ struct ContentView: View {
                 .tabItem {
                     Label("Console", systemImage: "terminal.fill")
                 }
+        }
+        .sheet(isPresented: $isShareSheetPresented) {
+            ActivityShareSheet(items: shareItems)
         }
     }
 
@@ -94,6 +100,12 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent)
 
+                Button("Share server.cfg to Files / Xash3D") {
+                    presentConfigShareSheet()
+                }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity)
+
                 Text(statusMessage)
                     .font(.footnote)
                     .foregroundColor(.secondary)
@@ -121,6 +133,10 @@ struct ContentView: View {
                     }
                 }
                 .disabled(isDownloadingAddons)
+
+                Button("Share Latest Downloaded Package") {
+                    presentLatestPackageShareSheet()
+                }
             }
 
             Section("Bots & Plugins State") {
@@ -142,6 +158,11 @@ struct ContentView: View {
                     writeConfigsToDocuments()
                 }
                 .buttonStyle(.borderedProminent)
+
+                Button("Share server.cfg") {
+                    presentConfigShareSheet()
+                }
+                .buttonStyle(.bordered)
 
                 Text(buildServerConfigText())
                     .font(.system(.caption, design: .monospaced))
@@ -180,11 +201,13 @@ struct ContentView: View {
 
     private func writeConfigsToDocuments() {
         guard let docs = documentsDirectory() else { return }
+        let addonsDir = docs.appendingPathComponent("addons_packages", isDirectory: true)
         let cfgURL = docs.appendingPathComponent("server.cfg")
         let stateURL = docs.appendingPathComponent("csmetax_state.txt")
         let stateText = "mode=\(selectedMode)\nmap=\(mapName)\nyapb=\(yapbBotsEnabled)\nplugins=\(pluginsEnabled)\n"
 
         do {
+            try FileManager.default.createDirectory(at: addonsDir, withIntermediateDirectories: true)
             try buildServerConfigText().write(to: cfgURL, atomically: true, encoding: .utf8)
             try stateText.write(to: stateURL, atomically: true, encoding: .utf8)
             statusMessage = "Saved server.cfg to Documents"
@@ -192,6 +215,37 @@ struct ContentView: View {
         } catch {
             appendLog("Config write error: \(error.localizedDescription)")
         }
+    }
+
+    private func presentConfigShareSheet() {
+        writeConfigsToDocuments()
+        guard let docs = documentsDirectory() else { return }
+        let cfgURL = docs.appendingPathComponent("server.cfg")
+        if FileManager.default.fileExists(atPath: cfgURL.path) {
+            shareItems = [cfgURL]
+            isShareSheetPresented = true
+        }
+    }
+
+    private func presentLatestPackageShareSheet() {
+        guard let docs = documentsDirectory() else { return }
+        let addonsDir = docs.appendingPathComponent("addons_packages", isDirectory: true)
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: addonsDir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: .skipsHiddenFiles
+        ),
+        let latest = files.sorted(by: {
+            let d1 = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let d2 = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return d1 > d2
+        }).first else {
+            appendLog("No downloaded package found in addons_packages")
+            return
+        }
+
+        shareItems = [latest]
+        isShareSheetPresented = true
     }
 
     private func downloadAddonsPackage() async {
@@ -208,7 +262,8 @@ struct ContentView: View {
             let (tempFile, _) = try await URLSession.shared.download(from: url)
             let addonsDir = docs.appendingPathComponent("addons_packages", isDirectory: true)
             try FileManager.default.createDirectory(at: addonsDir, withIntermediateDirectories: true)
-            let destFile = addonsDir.appendingPathComponent(url.lastPathComponent.isEmpty ? "addons.zip" : url.lastPathComponent)
+            let fileName = url.lastPathComponent.isEmpty ? "addons.zip" : url.lastPathComponent
+            let destFile = addonsDir.appendingPathComponent(fileName)
             if FileManager.default.fileExists(atPath: destFile.path) {
                 try FileManager.default.removeItem(at: destFile)
             }
@@ -236,4 +291,14 @@ struct ContentView: View {
     private func appendLog(_ line: String) {
         consoleLogs.append("[\(Date().formatted(date: .omitted, time: .standard))] \(line)")
     }
+}
+
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
