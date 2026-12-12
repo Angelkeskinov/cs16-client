@@ -1,304 +1,270 @@
 import SwiftUI
-import UIKit
+
+struct LauncherEntry: Identifiable {
+    let id = UUID()
+    let name: String
+    let isDirectory: Bool
+    let sizeBytes: Int64?
+}
 
 struct ContentView: View {
-    @AppStorage("selectedMode") private var selectedMode = "Zombie Escape"
-    @AppStorage("mapName") private var mapName = "ze_predator"
-    @AppStorage("maxPlayers") private var maxPlayers = 16
-    @AppStorage("roundTime") private var roundTime = 4
-    @AppStorage("lanMode") private var lanMode = true
-    @AppStorage("yapbBotsEnabled") private var yapbBotsEnabled = true
-    @AppStorage("pluginsEnabled") private var pluginsEnabled = true
-    @AppStorage("addonsPackageURL") private var addonsPackageURL = "https://example.com/cs16-addons-yapb.zip"
+    @State private var entries: [LauncherEntry] = []
+    @State private var showGamePicker = false
+    @State private var selectedGame: String? = nil
+    @State private var showLaunchSheet = false
 
-    @State private var statusMessage = "Ready"
-    @State private var consoleLogs: [String] = ["CS16Metax v2.0 initialized"]
-    @State private var isDownloadingAddons = false
-    @State private var shareItems: [Any] = []
-    @State private var isShareSheetPresented = false
+    @State private var immersiveMode = true
+    @State private var enableBots = true
+    @State private var launchArgs = "-console -game cstrike"
+    @State private var statusMessage = "Готов за стартиране"
 
-    private let modes = ["Classic", "Zombie Plague", "Zombie Escape", "Deathmatch"]
-    private let quickMaps = ["de_dust2", "de_inferno", "de_nuke", "ze_predator"]
-    private let candidateSchemes = ["xash3d://launch", "xash3d-fwgs://launch"]
-
-    private var launchCommand: String {
-        let lanFlag = lanMode ? "+sv_lan 1" : "+sv_lan 0"
-        return "-game cstrike +maxplayers \(maxPlayers) +map \(mapName) \(lanFlag)"
+    private var documentsURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
     }
 
     var body: some View {
-        TabView {
-            launcherTab
-                .tabItem {
-                    Label("Launcher", systemImage: "gamecontroller.fill")
-                }
-
-            addonsTab
-                .tabItem {
-                    Label("Addons", systemImage: "shippingbox.fill")
-                }
-
-            configsTab
-                .tabItem {
-                    Label("Configs", systemImage: "doc.text.fill")
-                }
-
-            consoleTab
-                .tabItem {
-                    Label("Console", systemImage: "terminal.fill")
-                }
-        }
-        .sheet(isPresented: $isShareSheetPresented) {
-            ActivityShareSheet(items: shareItems)
-        }
-    }
-
-    private var launcherTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("CSMETAX LAUNCHER v2.0")
-                    .font(.title2.bold())
-
-                Picker("Mode", selection: $selectedMode) {
-                    ForEach(modes, id: \.self) { mode in
-                        Text(mode).tag(mode)
-                    }
-                }
-                .pickerStyle(.menu)
-
-                TextField("Map name", text: $mapName)
-                    .textFieldStyle(.roundedBorder)
-                    .autocapitalization(.none)
-
-                HStack {
-                    ForEach(quickMaps, id: \.self) { quickMap in
-                        Button(quickMap) {
-                            mapName = quickMap
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-
-                Stepper("Max Players: \(maxPlayers)", value: $maxPlayers, in: 2...32)
-                Stepper("Round Time: \(roundTime) min", value: $roundTime, in: 1...20)
-                Toggle("LAN Mode (sv_lan 1)", isOn: $lanMode)
-                Toggle("YaPB Bots", isOn: $yapbBotsEnabled)
-                Toggle("AMX Mod X Plugins", isOn: $pluginsEnabled)
-
-                Text(launchCommand)
-                    .font(.system(.caption, design: .monospaced))
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.secondarySystemBackground))
-                    .cornerRadius(8)
-
-                Button(action: launchCS16) {
-                    Text("LAUNCH CS 1.6")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                }
-                .buttonStyle(.borderedProminent)
-
-                Button("Share server.cfg to Files / Xash3D") {
-                    presentConfigShareSheet()
-                }
-                .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity)
-
-                Text(statusMessage)
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-            }
-            .padding()
-        }
-    }
-
-    private var addonsTab: some View {
-        Form {
-            Section("Addons & YaPB Package URL") {
-                TextField("Package URL (.zip)", text: $addonsPackageURL)
-                    .autocapitalization(.none)
-                    .keyboardType(.URL)
-
-                Button {
-                    Task {
-                        await downloadAddonsPackage()
-                    }
-                } label: {
-                    if isDownloadingAddons {
-                        ProgressView("Downloading...")
+        NavigationView {
+            List {
+                Section(header: Text("Folders")) {
+                    let folders = entries.filter { $0.isDirectory }
+                    if folders.isEmpty {
+                        Text("Постави cstrike и valve в контейнера във Файлове")
+                            .foregroundColor(.secondary)
                     } else {
-                        Text("Download Addons & YaPB")
+                        ForEach(folders) { folder in
+                            HStack {
+                                Image(systemName: "folder")
+                                    .foregroundColor(.blue)
+                                Text(folder.name)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
                     }
                 }
-                .disabled(isDownloadingAddons)
 
-                Button("Share Latest Downloaded Package") {
-                    presentLatestPackageShareSheet()
+                Section(header: Text("Files")) {
+                    let files = entries.filter { !$0.isDirectory }
+                    if files.isEmpty {
+                        Text("Няма файлове в корена на Documents")
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(files) { file in
+                            HStack {
+                                Image(systemName: "doc.text")
+                                    .foregroundColor(.blue)
+                                Text(file.name)
+                                Spacer()
+                                if let bytes = file.sizeBytes {
+                                    Text("\(bytes) B")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section(footer: Text(statusMessage).font(.caption).foregroundColor(.secondary)) {
+                    EmptyView()
                 }
             }
-
-            Section("Bots & Plugins State") {
-                Toggle("YaPB Bots Enabled", isOn: $yapbBotsEnabled)
-                Toggle("Plugins Enabled", isOn: $pluginsEnabled)
-
-                Button("Apply Bots & Plugins Config") {
-                    writeConfigsToDocuments()
-                    appendLog("Applied YaPB=\(yapbBotsEnabled ? "ON" : "OFF"), Plugins=\(pluginsEnabled ? "ON" : "OFF")")
+            .listStyle(.insetGrouped)
+            .navigationTitle("Documents")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Launch") {
+                        showGamePicker = true
+                    }
+                    .font(.body.weight(.semibold))
                 }
+            }
+            .onAppear {
+                setupAddonStructureIfNeeded()
+                refreshEntries()
+            }
+            .confirmationDialog("Select Game", isPresented: $showGamePicker, titleVisibility: .visible) {
+                Button("cstrike") {
+                    prepareLaunch(for: "cstrike")
+                }
+                Button("valve") {
+                    prepareLaunch(for: "valve")
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .sheet(isPresented: $showLaunchSheet) {
+                VStack(spacing: 18) {
+                    Text("Launch \(selectedGame ?? "cstrike")")
+                        .font(.headline)
+                        .padding(.top, 12)
+
+                    Toggle("Immersive Mode", isOn: $immersiveMode)
+                        .padding(.horizontal)
+
+                    Toggle("Enable Bots", isOn: $enableBots)
+                        .padding(.horizontal)
+
+                    TextField("-console -game cstrike", text: $launchArgs)
+                        .textFieldStyle(.roundedBorder)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                        .padding(.horizontal)
+
+                    Spacer()
+
+                    Divider()
+
+                    HStack(spacing: 0) {
+                        Button("Cancel") {
+                            showLaunchSheet = false
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: 48)
+
+                        Divider()
+                            .frame(height: 48)
+
+                        Button("Launch") {
+                            executeLaunch()
+                        }
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, maxHeight: 48)
+                    }
+                }
+                .presentationDetents([.medium])
             }
         }
     }
 
-    private var configsTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Button("Save server.cfg & Addon Configs") {
-                    writeConfigsToDocuments()
-                }
-                .buttonStyle(.borderedProminent)
-
-                Button("Share server.cfg") {
-                    presentConfigShareSheet()
-                }
-                .buttonStyle(.bordered)
-
-                Text(buildServerConfigText())
-                    .font(.system(.caption, design: .monospaced))
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.secondarySystemBackground))
-                    .cornerRadius(8)
-            }
-            .padding()
-        }
+    private func prepareLaunch(for game: String) {
+        selectedGame = game
+        let botFlag = enableBots ? " +bot_quota 8" : " +bot_quota 0"
+        launchArgs = "-console -game \(game)\(botFlag)"
+        showLaunchSheet = true
     }
 
-    private var consoleTab: some View {
-        List(consoleLogs.indices, id: \.self) { index in
-            Text(consoleLogs[index])
-                .font(.system(.caption, design: .monospaced))
-        }
+    private func executeLaunch() {
+        let game = selectedGame ?? "cstrike"
+        writeServerAndBotState(game: game, botsEnabled: enableBots)
+        statusMessage = "Стартиран профил: \(game) | \(launchArgs)"
+        showLaunchSheet = false
     }
 
-    private func buildServerConfigText() -> String {
-        let roundSeconds = roundTime * 60
-        let botFlag = yapbBotsEnabled ? "1" : "0"
-        let pluginFlag = pluginsEnabled ? "1" : "0"
-        return """
-        hostname "CSMetax iOS Session"
-        mp_roundtime \(roundSeconds)
-        sv_lan \(lanMode ? 1 : 0)
-        yapb_bot_enable \(botFlag)
-        csmetax_plugins_enable \(pluginFlag)
-        """
-    }
-
-    private func documentsDirectory() -> URL? {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-    }
-
-    private func writeConfigsToDocuments() {
-        guard let docs = documentsDirectory() else { return }
-        let addonsDir = docs.appendingPathComponent("addons_packages", isDirectory: true)
-        let cfgURL = docs.appendingPathComponent("server.cfg")
-        let stateURL = docs.appendingPathComponent("csmetax_state.txt")
-        let stateText = "mode=\(selectedMode)\nmap=\(mapName)\nyapb=\(yapbBotsEnabled)\nplugins=\(pluginsEnabled)\n"
-
-        do {
-            try FileManager.default.createDirectory(at: addonsDir, withIntermediateDirectories: true)
-            try buildServerConfigText().write(to: cfgURL, atomically: true, encoding: .utf8)
-            try stateText.write(to: stateURL, atomically: true, encoding: .utf8)
-            statusMessage = "Saved server.cfg to Documents"
-            appendLog("Wrote server.cfg (\(launchCommand))")
-        } catch {
-            appendLog("Config write error: \(error.localizedDescription)")
-        }
-    }
-
-    private func presentConfigShareSheet() {
-        writeConfigsToDocuments()
-        guard let docs = documentsDirectory() else { return }
-        let cfgURL = docs.appendingPathComponent("server.cfg")
-        if FileManager.default.fileExists(atPath: cfgURL.path) {
-            shareItems = [cfgURL]
-            isShareSheetPresented = true
-        }
-    }
-
-    private func presentLatestPackageShareSheet() {
-        guard let docs = documentsDirectory() else { return }
-        let addonsDir = docs.appendingPathComponent("addons_packages", isDirectory: true)
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: addonsDir,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: .skipsHiddenFiles
-        ),
-        let latest = files.sorted(by: {
-            let d1 = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let d2 = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return d1 > d2
-        }).first else {
-            appendLog("No downloaded package found in addons_packages")
+    private func refreshEntries() {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: documentsURL, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey], options: [.skipsHiddenFiles]) else {
+            entries = []
             return
         }
 
-        shareItems = [latest]
-        isShareSheetPresented = true
-    }
-
-    private func downloadAddonsPackage() async {
-        guard let url = URL(string: addonsPackageURL.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let docs = documentsDirectory() else {
-            appendLog("Invalid addons package URL")
-            return
+        entries = items.compactMap { url in
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+            let isDir = values?.isDirectory ?? false
+            let size = isDir ? nil : Int64(values?.fileSize ?? 0)
+            return LauncherEntry(name: url.lastPathComponent, isDirectory: isDir, sizeBytes: size)
         }
-
-        isDownloadingAddons = true
-        defer { isDownloadingAddons = false }
-
-        do {
-            let (tempFile, _) = try await URLSession.shared.download(from: url)
-            let addonsDir = docs.appendingPathComponent("addons_packages", isDirectory: true)
-            try FileManager.default.createDirectory(at: addonsDir, withIntermediateDirectories: true)
-            let fileName = url.lastPathComponent.isEmpty ? "addons.zip" : url.lastPathComponent
-            let destFile = addonsDir.appendingPathComponent(fileName)
-            if FileManager.default.fileExists(atPath: destFile.path) {
-                try FileManager.default.removeItem(at: destFile)
+        .sorted { a, b in
+            if a.isDirectory != b.isDirectory {
+                return a.isDirectory && !b.isDirectory
             }
-            try FileManager.default.moveItem(at: tempFile, to: destFile)
-            statusMessage = "Downloaded \(destFile.lastPathComponent)"
-            appendLog("Downloaded package to \(destFile.path)")
-        } catch {
-            appendLog("Download failed: \(error.localizedDescription)")
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
     }
 
-    private func launchCS16() {
-        writeConfigsToDocuments()
-        for rawScheme in candidateSchemes {
-            if let url = URL(string: rawScheme), UIApplication.shared.canOpenURL(url) {
-                UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                return
+    private func setupAddonStructureIfNeeded() {
+        let fm = FileManager.default
+        let cstrike = documentsURL.appendingPathComponent("cstrike")
+        let valve = documentsURL.appendingPathComponent("valve")
+        let downloads = documentsURL.appendingPathComponent("cstrike_downloads")
+
+        let dirs = [
+            cstrike,
+            valve,
+            downloads,
+            cstrike.appendingPathComponent("addons"),
+            cstrike.appendingPathComponent("addons/metamod"),
+            cstrike.appendingPathComponent("addons/amxmodx"),
+            cstrike.appendingPathComponent("addons/amxmodx/plugins"),
+            cstrike.appendingPathComponent("addons/amxmodx/configs"),
+            cstrike.appendingPathComponent("addons/yapb")
+        ]
+
+        for dir in dirs {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+
+        let serverCfg = cstrike.appendingPathComponent("server.cfg")
+        if !fm.fileExists(atPath: serverCfg.path) {
+            let content = """
+            // Zombie + FastDL + YaPB базов шаблон
+            mp_roundtime 4
+            sv_lan 1
+            sv_allowdownload 1
+            sv_allowupload 1
+            sv_downloadurl "https://YOUR-FASTDL-LINK-HERE/cstrike/"
+
+            // YaPB / ботове
+            bot_quota 8
+            bot_join_after_player 1
+            """
+            try? content.write(to: serverCfg, atomically: true, encoding: .utf8)
+        }
+
+        let pluginsIni = cstrike.appendingPathComponent("addons/amxmodx/configs/plugins.ini")
+        if !fm.fileExists(atPath: pluginsIni.path) {
+            let content = """
+            ; Базови плъгини на AMX Mod X
+            admin.amxx
+            admincmd.amxx
+            menufront.amxx
+            cmdmenu.amxx
+            mapsmenu.amxx
+            pluginmenu.amxx
+
+            ; Компилирани плъгини (.amxx в cstrike/addons/amxmodx/plugins/)
+            ; zombie_plague40.amxx
+            ; vip_system.amxx
+            """
+            try? content.write(to: pluginsIni, atomically: true, encoding: .utf8)
+        }
+
+        let usersIni = cstrike.appendingPathComponent("addons/amxmodx/configs/users.ini")
+        if !fm.fileExists(atPath: usersIni.path) {
+            let content = """
+            ; Формат: "Име или SteamID" "Парола" "Флагове" "Тип"
+            "AdminName" "changeme_admin_pass" "abcdefghijklmnopqrstu" "a"
+            "VIPName"   "changeme_vip_pass"   "bit"                  "a"
+            """
+            try? content.write(to: usersIni, atomically: true, encoding: .utf8)
+        }
+
+        let metamodPlugins = cstrike.appendingPathComponent("addons/metamod/plugins.ini")
+        if !fm.fileExists(atPath: metamodPlugins.path) {
+            let content = """
+            ; Metamod модули
+            ; Сложи тук съвместимите модули за сървъра/мода
+            """
+            try? content.write(to: metamodPlugins, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private func writeServerAndBotState(game: String, botsEnabled: Bool) {
+        guard game == "cstrike" else { return }
+        let serverCfg = documentsURL.appendingPathComponent("cstrike/server.cfg")
+        if var existing = try? String(contentsOf: serverCfg, encoding: .utf8) {
+            let targetQuota = botsEnabled ? "bot_quota 8" : "bot_quota 0"
+            if existing.contains("bot_quota ") {
+                existing = existing.replacingOccurrences(
+                    of: #"bot_quota\s+\d+"#,
+                    with: targetQuota,
+                    options: .regularExpression
+                )
+            } else {
+                existing += "\n\(targetQuota)\n"
             }
-        }
-        if let first = candidateSchemes.first, let url = URL(string: first) {
-            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            try? existing.write(to: serverCfg, atomically: true, encoding: .utf8)
         }
     }
-
-    private func appendLog(_ line: String) {
-        consoleLogs.append("[\(Date().formatted(date: .omitted, time: .standard))] \(line)")
-    }
-}
-
-private struct ActivityShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
