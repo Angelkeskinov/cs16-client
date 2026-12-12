@@ -79,7 +79,7 @@ struct ContentView: View {
                     Button("Launch") {
                         showGamePicker = true
                     }
-                    .font(.body.weight(.semibold))
+                    .fontWeight(.semibold)
                 }
             }
             .onAppear {
@@ -129,11 +129,10 @@ struct ContentView: View {
                         Button("Launch") {
                             executeLaunch()
                         }
-                        .font(.body.weight(.semibold))
+                        .fontWeight(.semibold)
                         .frame(maxWidth: .infinity, maxHeight: 48)
                     }
                 }
-                .presentationDetents([.medium])
             }
         }
     }
