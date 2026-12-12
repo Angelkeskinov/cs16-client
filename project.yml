@@ -12,13 +12,14 @@ targets:
       - path: Sources/Sources/Sources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.csmetax.ipa
-        PRODUCT_NAME: CS16Metax
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
-        CODE_SIGNING_ALLOWED: NO
-        CODE_SIGNING_REQUIRED: NO
+        MARKETING_VERSION: "2.0"
+        CURRENT_PROJECT_VERSION: "2"
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: CSMETAX LAUNCHER
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        LSApplicationQueriesSchemes:
+          - xash3d
+          - xash3d-fwgs
