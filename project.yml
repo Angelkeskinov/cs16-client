@@ -1,25 +1,69 @@
-name: CS16Metax
+name: CS16Client
 options:
-  bundleIdPrefix: com.csmetax
+  bundleIdPrefix: com.angelkeskinov
   deploymentTarget:
     iOS: "15.0"
+  xcodeVersion: "15.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    PRODUCT_NAME: CS16Client
+    INFOPLIST_KEY_CFBundleDisplayName: "CS16Client"
+    SWIFT_VERSION: "5.0"
+    ENABLE_BITCODE: "NO"
+    CLANG_CXX_LANGUAGE_STANDARD: "c++17"
+    CLANG_CXX_LIBRARY: "libc++"
+    HEADER_SEARCH_PATHS:
+      - "$(SRCROOT)"
+      - "$(SRCROOT)/common"
+      - "$(SRCROOT)/engine"
+      - "$(SRCROOT)/game_shared"
+      - "$(SRCROOT)/cl_dll"
+      - "$(SRCROOT)/dlls"
+      - "$(SRCROOT)/3rdparty"
+
 targets:
-  CS16Metax:
+  CS16Client:
     type: application
     platform: iOS
-    deploymentTarget: "15.0"
     sources:
       - path: Sources/Sources/Sources
+        excludes:
+          - "**/*Nexora*"
+          - "**/*Csmetax*"
+          - "**/*CSMetax*"
+      - path: cl_dll
+        optional: true
+        buildPhase:
+          copyFiles: []
+      - path: engine
+        optional: true
+        buildPhase:
+          copyFiles: []
+      - path: game_shared
+        optional: true
+        buildPhase:
+          copyFiles: []
+      - path: dlls
+        optional: true
+        buildPhase:
+          copyFiles: []
     settings:
       base:
-        MARKETING_VERSION: "2.0"
-        CURRENT_PROJECT_VERSION: "2"
-    info:
-      path: Sources/Info.plist
-      properties:
-        CFBundleDisplayName: CSMETAX LAUNCHER
-        UIFileSharingEnabled: true
-        LSSupportsOpeningDocumentsInPlace: true
-        LSApplicationQueriesSchemes:
-          - xash3d
-          - xash3d-fwgs
+        PRODUCT_BUNDLE_IDENTIFIER: com.angelkeskinov.cs16client
+        PRODUCT_NAME: CS16Client
+        INFOPLIST_KEY_CFBundleDisplayName: "CS16Client"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: "NO"
+        GCC_WARN_INHIBIT_ALL_WARNINGS: "YES"
+        CLANG_WARN_EVERYTHING: "NO"
+    schemes:
+      CS16Client:
+        build:
+          targets:
+            CS16Client: all
+        run:
+          config: Debug
+        archive:
+          config: Release
