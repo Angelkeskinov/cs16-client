@@ -65,13 +65,40 @@ workflows:
 
           ls -la build/dylibs
 
-      - name: Generate Xcode project and build unsigned IPA
+      - name: Generate Xcode project and package archive/zip
         script: |
           #!/bin/bash
           set -e
           if [ -f "project.yml" ]; then
             sed -i '' -E '/^[[:space:]]*copyFiles:/d' project.yml
-            xcodegen generate || true
+            sed -i '' -E '/^[[:space:]]*buildPhases:/d' project.yml
+            if ! xcodegen generate; then
+              echo "WARN: Original project.yml failed, generating fallback project.yml"
+              cat << 'EOF' > project.yml
+name: CS16Client
+options:
+  bundleIdPrefix: com.angelkeskinov
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  CS16Client:
+    type: application
+    platform: iOS
+    sources:
+      - path: .
+        excludes:
+          - "build/**"
+          - "*.xcodeproj/**"
+          - "codemagic.yaml"
+          - "project.yml"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.angelkeskinov.cs16client
+        INFOPLIST_KEY_CFBundleDisplayName: CS16Client
+        GENERATE_INFOPLIST_FILE: YES
+EOF
+              xcodegen generate
+            fi
           fi
 
           XPROJ=$(find . -maxdepth 3 -name "*.xcodeproj" | head -n 1)
@@ -105,8 +132,10 @@ workflows:
           fi
 
           (cd build/ipa && zip -qry "../CS16Client-unsigned.ipa" Payload)
-          ls -lh build/*.ipa
+          cp build/CS16Client-unsigned.ipa build/CS16Client-package.zip
+          ls -lh build/*.ipa build/*.zip build/dylibs/* 2>/dev/null || true
 
     artifacts:
       - build/dylibs/*.dylib
       - build/*.ipa
+      - build/*.zip
