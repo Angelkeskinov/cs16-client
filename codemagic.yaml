@@ -8,6 +8,7 @@ workflows:
     scripts:
       - name: Check tools and iOS SDK
         script: |
+          #!/bin/bash
           set -e
           xcodebuild -version
           export IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
@@ -16,6 +17,7 @@ workflows:
 
       - name: Build arm64-apple-ios dylibs (Metamod, AMX Mod X, YaPB)
         script: |
+          #!/bin/bash
           set -e
           mkdir -p build/dylibs
           IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
@@ -23,10 +25,12 @@ workflows:
 
           build_mod_dylib() {
             local mod_name="$1"
-            local out_dylib="build/dylibs/${mod_name}.dylib"
+            local mod_lower
+            mod_lower=$(printf '%s' "$mod_name" | tr '[:upper:]' '[:lower:]')
+            local out_dylib="build/dylibs/${mod_lower}.dylib"
             local found_dir=""
 
-            for d in "$mod_name" "${mod_name,,}" "addons/$mod_name" "addons/${mod_name,,}" "third_party/$mod_name" "third_party/${mod_name,,}" "external/$mod_name" "external/${mod_name,,}"; do
+            for d in "$mod_name" "$mod_lower" "addons/$mod_name" "addons/$mod_lower" "third_party/$mod_name" "third_party/$mod_lower" "external/$mod_name" "external/$mod_lower"; do
               if [ -d "$d" ]; then
                 found_dir="$d"
                 break
@@ -38,7 +42,7 @@ workflows:
               return 0
             fi
 
-            echo "Building ${mod_name}.dylib from $found_dir ..."
+            echo "Building ${mod_lower}.dylib from $found_dir ..."
             SRCS=$(find "$found_dir" -type f \( -name "*.c" -o -name "*.cpp" -o -name "*.cc" -o -name "*.cxx" \))
 
             if [ -z "$SRCS" ]; then
@@ -50,7 +54,7 @@ workflows:
               -dynamiclib -fPIC -O2 -w \
               -I"$found_dir" \
               $SRCS -o "$out_dylib" || {
-                echo "WARN: Failed building ${mod_name}.dylib from $found_dir"
+                echo "WARN: Failed building ${mod_lower}.dylib from $found_dir"
                 rm -f "$out_dylib"
               }
           }
@@ -63,6 +67,7 @@ workflows:
 
       - name: Generate Xcode project and build unsigned IPA for SideStore
         script: |
+          #!/bin/bash
           set -e
           if [ -f "project.yml" ]; then
             xcodegen generate
