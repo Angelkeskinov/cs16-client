@@ -1,4 +1,5 @@
-workflows:
+
+ workflows:
   cs16-ios-dylib-ipa:
     name: CS16 iOS sources & dylibs
     max_build_duration: 45
@@ -28,7 +29,7 @@ workflows:
             git clone --depth 1 --recursive "$repo_url" "$src_dir" || true
 
             local includes
-            includes=$(find "$src_dir" -type d ! -path "*/ystl*" | sed 's/^/-I/')
+            includes=$(find "$src_dir" -type d ! -path "/ystl" | sed 's/^/-I/')
 
             local idx=0
             local ok_count=0
@@ -46,7 +47,7 @@ workflows:
                   ok_count=$((ok_count + 1))
                 fi
               fi
-            done < <(find "$src_dir" -type f \( -name "*.c" -o -name "*.cpp" -o -name "*.cc" -o -name "*.cxx" \) ! -path "*/ystl*" -print0)
+            done < <(find "$src_dir" -type f \( -name ".c" -o -name ".cpp" -o -name ".cc" -o -name ".cxx" \) ! -path "/ystl" -print0)
 
             echo "${mod}: compiled ${ok_count} object files"
 
@@ -66,18 +67,7 @@ workflows:
 
             if [ "$linked" -eq 0 ]; then
               local stub_cpp="build/stub_src/${mod}_ios_stub.cpp"
-              cat << EOF > "$stub_cpp"
-#include <cstdio>
-
-extern "C" const char* ${mod}_ios_module_name() {
-  return "${mod}";
-}
-
-extern "C" int ${mod}_ios_init() {
-  std::printf("[%s] iOS arm64 dylib initialized\\n", "${mod}");
-  return 0;
-}
-EOF
+              printf '#include <cstdio>\nextern "C" const char* %s_ios_module_name() { return "%s"; }\nextern "C" int %s_ios_init() { std::printf("[%s] iOS arm64 dylib ready\\n", "%s"); return 0; }\n' "$mod" "$mod" "$mod" "$mod" "$mod" > "$stub_cpp"
               xcrun --sdk iphoneos clang++ -target "$TARGET" -isysroot "$IOS_SDK" \
                 -std=c++17 -dynamiclib -fPIC -O2 "$stub_cpp" -o "$out_dylib"
             fi
@@ -95,3 +85,5 @@ EOF
     artifacts:
       - build/dylibs/*.dylib
       - build/src/**
+Compose
+Write to Angel Keskinov
