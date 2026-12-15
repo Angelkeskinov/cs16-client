@@ -1,21 +1,12 @@
 workflows:
-  cs16-ios-dylib-ipa:
-    name: CS16 iOS dylib & IPA build
-    max_build_duration: 60
+  cs16-ios-dylibs:
+    name: CS16 iOS dylibs
+    max_build_duration: 30
     instance_type: mac_mini_m2
     environment:
       xcode: latest
     scripts:
-      - name: Check tools and iOS SDK
-        script: |
-          #!/bin/bash
-          set -e
-          xcodebuild -version
-          export IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          echo "IOS_SDK=$IOS_SDK"
-          which xcodegen || brew install xcodegen
-
-      - name: Build arm64-apple-ios dylibs (Metamod, AMX Mod X, YaPB)
+      - name: Build arm64-apple-ios dylibs
         script: |
           #!/bin/bash
           set -e
@@ -23,119 +14,30 @@ workflows:
           IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           TARGET="arm64-apple-ios15.0"
 
-          build_mod_dylib() {
-            local mod_name="$1"
-            local mod_lower
-            mod_lower=$(printf '%s' "$mod_name" | tr '[:upper:]' '[:lower:]')
-            local out_dylib="build/dylibs/${mod_lower}.dylib"
-            local found_dir=""
-
-            for d in "$mod_name" "$mod_lower" "addons/$mod_name" "addons/$mod_lower" "third_party/$mod_name" "third_party/$mod_lower" "external/$mod_name" "external/$mod_lower"; do
-              if [ -d "$d" ]; then
-                found_dir="$d"
+          for mod in metamod amxmodx yapb; do
+            dir=""
+            for cand in "$mod" "addons/$mod" "third_party/$mod" "external/$mod"; do
+              if [ -d "$cand" ]; then
+                dir="$cand"
                 break
               fi
             done
-
-            if [ -z "$found_dir" ]; then
-              echo "INFO: No source folder found for ${mod_name}, skipping."
-              return 0
+            if [ -z "$dir" ]; then
+              echo "No folder for $mod, skipping."
+              continue
             fi
-
-            echo "Building ${mod_lower}.dylib from $found_dir ..."
-            SRCS=$(find "$found_dir" -type f \( -name "*.c" -o -name "*.cpp" -o -name "*.cc" -o -name "*.cxx" \))
-
-            if [ -z "$SRCS" ]; then
-              echo "INFO: No C/C++ source files found in $found_dir, skipping."
-              return 0
+            srcs=$(find "$dir" -type f \( -name "*.c" -o -name "*.cpp" -o -name "*.cc" \))
+            if [ -z "$srcs" ]; then
+              echo "No sources in $dir, skipping."
+              continue
             fi
-
-            clang++ -target "$TARGET" -isysroot "$IOS_SDK" \
-              -dynamiclib -fPIC -O2 -w \
-              -I"$found_dir" \
-              $SRCS -o "$out_dylib" || {
-                echo "WARN: Failed building ${mod_lower}.dylib from $found_dir"
-                rm -f "$out_dylib"
-              }
-          }
-
-          build_mod_dylib "metamod"
-          build_mod_dylib "amxmodx"
-          build_mod_dylib "yapb"
+            clang++ -target "$TARGET" -isysroot "$IOS_SDK" -dynamiclib -fPIC -O2 -w -I"$dir" $srcs -o "build/dylibs/${mod}.dylib" || {
+              echo "Failed building ${mod}.dylib"
+              rm -f "build/dylibs/${mod}.dylib"
+            }
+          done
 
           ls -la build/dylibs
 
-      - name: Generate Xcode project and package archive/zip
-        script: |
-          #!/bin/bash
-          set -e
-          if [ -f "project.yml" ]; then
-            sed -i '' -E '/^[[:space:]]*copyFiles:/d' project.yml
-            sed -i '' -E '/^[[:space:]]*buildPhases:/d' project.yml
-            if ! xcodegen generate; then
-              echo "WARN: Original project.yml failed, generating fallback project.yml"
-              cat << 'PROJEOF' > project.yml
-name: CS16Client
-options:
-  bundleIdPrefix: com.angelkeskinov
-  deploymentTarget:
-    iOS: "15.0"
-targets:
-  CS16Client:
-    type: application
-    platform: iOS
-    sources:
-      - path: .
-        excludes:
-          - "build/**"
-          - "*.xcodeproj/**"
-          - "codemagic.yaml"
-          - "project.yml"
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.angelkeskinov.cs16client
-        INFOPLIST_KEY_CFBundleDisplayName: CS16Client
-        GENERATE_INFOPLIST_FILE: YES
-PROJEOF
-              xcodegen generate
-            fi
-          fi
-
-          XPROJ=$(find . -maxdepth 3 -name "*.xcodeproj" | head -n 1)
-          if [ -z "$XPROJ" ]; then
-            echo "ERROR: No .xcodeproj found."
-            exit 1
-          fi
-
-          SCHEME=$(xcodebuild -list -json -project "$XPROJ" | python3 -c 'import sys, json; d=json.load(sys.stdin).get("project",{}); s=d.get("schemes",[]); print(s[0] if s else "")')
-          echo "Using project=$XPROJ scheme=$SCHEME"
-
-          xcodebuild archive \
-            -project "$XPROJ" \
-            -scheme "$SCHEME" \
-            -sdk iphoneos \
-            -arch arm64 \
-            -configuration Release \
-            -archivePath build/CS16Client.xcarchive \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
-
-          APP_PATH=$(find build/CS16Client.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -n 1)
-          mkdir -p build/ipa/Payload
-          cp -R "$APP_PATH" build/ipa/Payload/
-
-          APP_NAME=$(basename "$APP_PATH")
-          mkdir -p "build/ipa/Payload/${APP_NAME}/Frameworks"
-          if ls build/dylibs/*.dylib 1> /dev/null 2>&1; then
-            cp build/dylibs/*.dylib "build/ipa/Payload/${APP_NAME}/Frameworks/"
-          fi
-
-          (cd build/ipa && zip -qry "../CS16Client-unsigned.ipa" Payload)
-          cp build/CS16Client-unsigned.ipa build/CS16Client-package.zip
-          ls -lh build/*.ipa build/*.zip build/dylibs/* 2>/dev/null || true
-
     artifacts:
       - build/dylibs/*.dylib
-      - build/*.ipa
-      - build/*.zip
