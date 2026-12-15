@@ -1,0 +1,36 @@
+workflows:
+  cs16-ios-dylib-ipa:
+    name: CS16 iOS dylib & IPA build
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Check Xcode and iOS SDK
+        script: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+      - name: Build arm64-apple-ios dylibs and package IPA
+        script: |
+          set -e
+          mkdir -p build/dylibs build/ipa/Payload
+
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+
+          # Примерна компилация на .dylib за arm64-apple-ios
+          # Замени пътищата с реалните .c/.cpp файлове за Metamod, AMX Mod X и YaPB в репото
+          compile_dylib() {
+            local out_name="$1"
+            shift
+            clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=14.0 \
+              -dynamiclib -fPIC "$@" -o "build/dylibs/${out_name}"
+          }
+
+          # compile_dylib metamod.dylib path/to/metamod/*.cpp
+          # compile_dylib amxmodx.dylib path/to/amxmodx/*.cpp
+          # compile_dylib yapb.dylib path/to/yapb/*.cpp
+
+          ls -la build/dylibs
+    artifacts:
+      - build/dylibs/*.dylib
+      - build/ipa/*.ipa
