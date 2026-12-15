@@ -70,14 +70,7 @@ workflows:
           #!/bin/bash
           set -e
           if [ -f "project.yml" ]; then
-            python3 -c '
-import pathlib, re
-p = pathlib.Path("project.yml")
-text = p.read_text(encoding="utf-8")
-# Replace standalone "copyFiles: []" with empty dict "{}" so XcodeGen decodes it cleanly
-text = re.sub(r"^(\s*copyFiles:\s*)\[\]\s*$", r"\1{}", text, flags=re.MULTILINE)
-p.write_text(text, encoding="utf-8")
-'
+            sed -i '' -E 's/^([[:space:]]*copyFiles:[[:space:]]*)\[\][[:space:]]*$/\1{}/' project.yml
             xcodegen generate
           fi
 
