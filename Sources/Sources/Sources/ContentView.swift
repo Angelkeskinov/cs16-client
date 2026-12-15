@@ -1,35 +1,67 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var didStart = false
+    @State private var statusMessage: String = "Проверка за valve и cstrike..."
+    @State private var readyToLoad: Bool = false
 
-    private var docsURL: URL {
+    private var containerURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
     }
 
     var body: some View {
-        Color.black
-            .ignoresSafeArea()
-            .onAppear {
-                guard !didStart else { return }
-                didStart = true
-                prepareContainerSilently()
-                startCS16Client()
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            VStack(spacing: 16) {
+                Text("CS16Client")
+                    .font(.largeTitle.bold())
+                    .foregroundColor(.white)
+
+                Text(statusMessage)
+                    .font(.footnote)
+                    .foregroundColor(readyToLoad ? .green : .gray)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+
+                Button("Подготви контейнера (valve / cstrike)") {
+                    setupContainer()
+                }
+                .font(.footnote)
+                .foregroundColor(.cyan)
             }
+        }
+        .onAppear {
+            setupContainer()
+        }
     }
 
-    private func prepareContainerSilently() {
+    private func setupContainer() {
         let fm = FileManager.default
-        for folder in ["xash", "xash/cstrike", "xash/valve", "cstrike", "valve"] {
-            let url = docsURL.appendingPathComponent(folder)
+        let folders = ["valve", "cstrike", "xash", "xash/valve", "xash/cstrike"]
+
+        for folder in folders {
+            let url = containerURL.appendingPathComponent(folder)
             if !fm.fileExists(atPath: url.path) {
                 try? fm.createDirectory(at: url, withIntermediateDirectories: true)
             }
         }
+
+        let valveHasFiles = hasContent(in: containerURL.appendingPathComponent("valve"))
+            || hasContent(in: containerURL.appendingPathComponent("xash/valve"))
+        let cstrikeHasFiles = hasContent(in: containerURL.appendingPathComponent("cstrike"))
+            || hasContent(in: containerURL.appendingPathComponent("xash/cstrike"))
+
+        if valveHasFiles && cstrikeHasFiles {
+            readyToLoad = true
+            statusMessage = "valve и cstrike са вътре — зареждане..."
+        } else {
+            readyToLoad = false
+            statusMessage = "Сложи съдържанието на valve и cstrike в контейнера през Файлове."
+        }
     }
 
-    private func startCS16Client() {
-        // Тук се извиква нативната входна точка на CS16Client / енджина,
-        // след като нативните източници и мостът са добавени в project.yml.
+    private func hasContent(in url: URL) -> Bool {
+        let contents = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+        return !contents.filter { !$0.hasPrefix(".") }.isEmpty
     }
 }
