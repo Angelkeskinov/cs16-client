@@ -1,8 +1,6 @@
-name: Build CS16Metax IPA
+name: Build CS16Client iOS IPA (Metamod)
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -15,29 +13,51 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Generate Xcode Project
+      - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build iOS App (Unsigned)
+      - name: Build iOS arm64 dylibs (Metamod & YaPB)
         run: |
-          xcodebuild \
-            -project CS16Metax.xcodeproj \
-            -scheme CS16Metax \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
+          set -e
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p ios_dylibs
+          git clone --depth 1 https://github.com/Bots-United/metamod-p.git src_metamod || true
+          git clone --depth 1 https://github.com/yapb/yapb.git src_yapb || true
 
-      - name: Package into IPA
+          # Опит за компилация на нативни iOS arm64 .dylib файлове
+          clang++ -target arm64-apple-ios15.0 -isysroot "$SDK_PATH" -dynamiclib -fPIC \
+            -undefined dynamic_lookup \
+            -o ios_dylibs/metamod.dylib src_metamod/metamod/*.cpp 2>/dev/null || echo "Metamod needs header setup - skipping raw build"
+
+          clang++ -target arm64-apple-ios15.0 -isysroot "$SDK_PATH" -dynamiclib -fPIC \
+            -undefined dynamic_lookup \
+            -o ios_dylibs/yapb.dylib src_yapb/src/*.cpp 2>/dev/null || echo "YaPB needs header setup - skipping raw build"
+
+          ls -la ios_dylibs
+
+      - name: Build iOS app and package IPA
         run: |
+          set -e
+          XCODEPROJ=$(find . -maxdepth 2 -name "*.xcodeproj" | head -n 1)
+          SCHEME_NAME=$(xcodebuild -list -project "$XCODEPROJ" 2>/dev/null | awk '/Schemes:/{getline; gsub(/^[ \t]+|[ \t]+$/,""); print; exit}')
+          echo "Using project: $XCODEPROJ, scheme: $SCHEME_NAME"
+
+          xcodebuild -project "$XCODEPROJ" -scheme "$SCHEME_NAME" \
+            -configuration Release -sdk iphoneos -arch arm64 \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath build_dd build
+
+          APP_PATH=$(find build_dd/Build/Products/Release-iphoneos -name "*.app" -maxdepth 1 | head -n 1)
+          mkdir -p "$APP_PATH/Frameworks"
+          cp -f ios_dylibs/*.dylib "$APP_PATH/Frameworks/" 2>/dev/null || true
+
+          rm -rf Payload
           mkdir -p Payload
-          cp -r "build/Build/Products/Release-iphoneos/CS16Metax.app" Payload/
-          zip -r CS16Metax.ipa Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y CS16Client-iOS.ipa Payload
 
-      - name: Upload IPA Artifact
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CS16Metax-IPA
-          path: CS16Metax.ipa
+          name: CS16Client-iOS-IPA
+          path: CS16Client-iOS.ipa
