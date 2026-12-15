@@ -1,5 +1,5 @@
 
- workflows:
+workflows:
   cs16-ios-dylib-ipa:
     name: CS16 iOS sources & dylibs
     max_build_duration: 45
@@ -85,5 +85,5 @@
     artifacts:
       - build/dylibs/*.dylib
       - build/src/**
-Compose
-Write to Angel Keskinov
+GitHub - Bots-United/metamod-p: Metamod is a plugin/DLL manager that sits between the Half-Life Engine and an HL Game mod, allowing the dynamic loading/unloading of mod-like DLL plugins to add functionality to the HL server or game mod. Metamod-P is enhanced version of Metamod. It has dynamic link-entities and automatic detection of Mod DLL and other improvement to allow it work with future Half-Life Engine updates and new Mods and updates.
+Metamod is a plugin/DLL manager that sits between the Half-Life Engine and an HL Game mod, allowing the dynamic loading/unloading of mod-like DLL plugins to add functionality to the HL server or ga...
