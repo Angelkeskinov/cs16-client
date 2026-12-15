@@ -1,60 +1,63 @@
 workflows:
   cs16-ios-dylib-ipa:
-    name: CS16 iOS dylibs
-    max_build_duration: 30
+    name: CS16 iOS real sources & dylibs
+    max_build_duration: 45
     instance_type: mac_mini_m2
     environment:
       xcode: latest
     scripts:
-      - name: Build arm64-apple-ios dylibs
+      - name: Fetch real sources and build arm64-apple-ios dylibs
         script: |
           #!/bin/bash
           set -e
-          mkdir -p build/dylibs build/stub_src
+          mkdir -p build/src build/dylibs
           IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           TARGET="arm64-apple-ios15.0"
 
-          for mod in metamod amxmodx yapb; do
-            dir=""
-            for cand in "$mod" "addons/$mod" "third_party/$mod" "external/$mod"; do
-              if [ -d "$cand" ]; then
-                dir="$cand"
-                break
-              fi
-            done
+          fetch_or_build() {
+            local mod="$1"
+            local repo_url="$2"
+            local src_dir="build/src/${mod}"
+            local out_dylib="build/dylibs/${mod}.dylib"
 
-            if [ -n "$dir" ]; then
-              srcs=$(find "$dir" -type f \( -name "*.c" -o -name "*.cpp" -o -name "*.cc" \))
+            echo "=== Fetching ${mod} from ${repo_url} ==="
+            rm -rf "$src_dir"
+            if git clone --depth 1 --recursive "$repo_url" "$src_dir"; then
+              echo "Cloned ${mod} into ${src_dir}"
             else
-              srcs=""
+              echo "WARN: Failed cloning ${mod} from ${repo_url}"
+              return 0
             fi
+
+            local includes
+            includes=$(find "$src_dir" -type d | sed 's/^/-I/')
+            local srcs
+            srcs=$(find "$src_dir" -type f \( -name "*.c" -o -name "*.cpp" -o -name "*.cc" -o -name "*.cxx" \))
 
             if [ -z "$srcs" ]; then
-              echo "No sources for $mod, creating iOS dylib stub..."
-              stub_cpp="build/stub_src/${mod}_ios_stub.cpp"
-              cat << EOF > "$stub_cpp"
-#include <cstdio>
-
-extern "C" const char* ${mod}_ios_module_name() {
-  return "${mod}";
-}
-
-extern "C" int ${mod}_ios_init() {
-  std::printf("[%s] iOS arm64 dylib initialized\\n", "${mod}");
-  return 0;
-}
-EOF
-              srcs="$stub_cpp"
-              dir="build/stub_src"
+              echo "WARN: No C/C++ sources found in ${src_dir}"
+              return 0
             fi
 
-            clang++ -target "$TARGET" -isysroot "$IOS_SDK" -dynamiclib -fPIC -O2 -w -I"$dir" $srcs -o "build/dylibs/${mod}.dylib" || {
-              echo "Failed building ${mod}.dylib"
-              rm -f "build/dylibs/${mod}.dylib"
-            }
-          done
+            echo "Compiling ${out_dylib} ..."
+            if clang++ -target "$TARGET" -isysroot "$IOS_SDK" \
+              -dynamiclib -fPIC -O2 -w \
+              $includes \
+              $srcs -o "$out_dylib"; then
+              echo "SUCCESS: Built ${out_dylib}"
+            else
+              echo "WARN: Full compile failed for ${mod}, removing partial ${out_dylib}"
+              rm -f "$out_dylib"
+            fi
+          }
 
-          ls -la build/dylibs
+          fetch_or_build "metamod" "https://github.com/Bots-United/metamod-p.git"
+          fetch_or_build "amxmodx" "https://github.com/alliedmodders/amxmodx.git"
+          fetch_or_build "yapb" "https://github.com/yapb/yapb.git"
+
+          echo "=== Resulting dylibs ==="
+          ls -lh build/dylibs || true
 
     artifacts:
       - build/dylibs/*.dylib
+      - build/src/**
