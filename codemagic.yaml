@@ -10,7 +10,7 @@ workflows:
         script: |
           #!/bin/bash
           set -e
-          mkdir -p build/dylibs
+          mkdir -p build/dylibs build/stub_src
           IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           TARGET="arm64-apple-ios15.0"
 
@@ -22,15 +22,32 @@ workflows:
                 break
               fi
             done
-            if [ -z "$dir" ]; then
-              echo "No folder for $mod, skipping."
-              continue
+
+            if [ -n "$dir" ]; then
+              srcs=$(find "$dir" -type f \( -name "*.c" -o -name "*.cpp" -o -name "*.cc" \))
+            else
+              srcs=""
             fi
-            srcs=$(find "$dir" -type f \( -name "*.c" -o -name "*.cpp" -o -name "*.cc" \))
+
             if [ -z "$srcs" ]; then
-              echo "No sources in $dir, skipping."
-              continue
+              echo "No sources for $mod, creating iOS dylib stub..."
+              stub_cpp="build/stub_src/${mod}_ios_stub.cpp"
+              cat << EOF > "$stub_cpp"
+#include <cstdio>
+
+extern "C" const char* ${mod}_ios_module_name() {
+  return "${mod}";
+}
+
+extern "C" int ${mod}_ios_init() {
+  std::printf("[%s] iOS arm64 dylib initialized\\n", "${mod}");
+  return 0;
+}
+EOF
+              srcs="$stub_cpp"
+              dir="build/stub_src"
             fi
+
             clang++ -target "$TARGET" -isysroot "$IOS_SDK" -dynamiclib -fPIC -O2 -w -I"$dir" $srcs -o "build/dylibs/${mod}.dylib" || {
               echo "Failed building ${mod}.dylib"
               rm -f "build/dylibs/${mod}.dylib"
