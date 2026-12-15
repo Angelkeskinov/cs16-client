@@ -65,16 +65,16 @@ workflows:
 
           ls -la build/dylibs
 
-      - name: Generate Xcode project and build unsigned IPA for SideStore
+      - name: Generate Xcode project and build unsigned IPA
         script: |
           #!/bin/bash
           set -e
           if [ -f "project.yml" ]; then
-            sed -i '' -E 's/^([[:space:]]*copyFiles:[[:space:]]*)\[\][[:space:]]*$/\1{}/' project.yml
-            xcodegen generate
+            sed -i '' -E '/^[[:space:]]*copyFiles:/d' project.yml
+            xcodegen generate || true
           fi
 
-          XPROJ=$(find . -maxdepth 2 -name "*.xcodeproj" | head -n 1)
+          XPROJ=$(find . -maxdepth 3 -name "*.xcodeproj" | head -n 1)
           if [ -z "$XPROJ" ]; then
             echo "ERROR: No .xcodeproj found."
             exit 1
