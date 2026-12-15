@@ -74,7 +74,7 @@ workflows:
             sed -i '' -E '/^[[:space:]]*buildPhases:/d' project.yml
             if ! xcodegen generate; then
               echo "WARN: Original project.yml failed, generating fallback project.yml"
-              cat << 'EOF' > project.yml
+              cat << 'PROJEOF' > project.yml
 name: CS16Client
 options:
   bundleIdPrefix: com.angelkeskinov
@@ -96,7 +96,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.angelkeskinov.cs16client
         INFOPLIST_KEY_CFBundleDisplayName: CS16Client
         GENERATE_INFOPLIST_FILE: YES
-EOF
+PROJEOF
               xcodegen generate
             fi
           fi
